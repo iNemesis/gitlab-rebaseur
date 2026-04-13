@@ -1,4 +1,4 @@
-module github.com/antoine-mazure/gitlab-rebaseur
+module github.com/inemesis/gitlab-rebaseur
 
 go 1.26.1
 

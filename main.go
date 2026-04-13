@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/antoine-mazure/gitlab-rebaseur/cmd"
+	"github.com/inemesis/gitlab-rebaseur/cmd"
 )
 
 func main() {

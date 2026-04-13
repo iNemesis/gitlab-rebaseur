@@ -20,7 +20,7 @@ GITLAB_TOKEN=<your-token> gitlab-rebaseur \
 ## Install
 
 ```bash
-go install github.com/antoine-mazure/gitlab-rebaseur@latest
+go install github.com/inemesis/gitlab-rebaseur@latest
 ```
 
 ## Required token scopes

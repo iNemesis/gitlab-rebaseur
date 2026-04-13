@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	internalgitlab "github.com/antoine-mazure/gitlab-rebaseur/internal/gitlab"
+	internalgitlab "github.com/inemesis/gitlab-rebaseur/internal/gitlab"
 )
 
 // Processor orchestrates the rebase-and-merge workflow for GitLab MRs.

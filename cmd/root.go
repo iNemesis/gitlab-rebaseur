@@ -5,8 +5,8 @@ import (
 	"log/slog"
 	"os"
 
-	internalgitlab "github.com/antoine-mazure/gitlab-rebaseur/internal/gitlab"
-	"github.com/antoine-mazure/gitlab-rebaseur/internal/processor"
+	internalgitlab "github.com/inemesis/gitlab-rebaseur/internal/gitlab"
+	"github.com/inemesis/gitlab-rebaseur/internal/processor"
 	"github.com/spf13/cobra"
 )
 

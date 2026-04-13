@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	internalgitlab "github.com/antoine-mazure/gitlab-rebaseur/internal/gitlab"
-	"github.com/antoine-mazure/gitlab-rebaseur/internal/processor"
+	internalgitlab "github.com/inemesis/gitlab-rebaseur/internal/gitlab"
+	"github.com/inemesis/gitlab-rebaseur/internal/processor"
 )
 
 type mockClient struct {
