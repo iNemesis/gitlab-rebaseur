@@ -70,7 +70,7 @@ func TestRun_HappyPath(t *testing.T) {
 			{IID: 42, Title: "Update dep", PipelineStatus: "success"},
 		},
 		pipelineResults: map[int64]*internalgitlab.Pipeline{
-			42: {ID: 100, Status: "success", CreatedAt: now.Add(1 * time.Second)},
+			42: {ID: 100, Status: "success", CreatedAt: now.Add(5 * time.Second)},
 		},
 	}
 
@@ -112,7 +112,7 @@ func TestRun_RebaseFailure_ContinuesToNextMR(t *testing.T) {
 			10: errors.New("conflict detected"),
 		},
 		pipelineResults: map[int64]*internalgitlab.Pipeline{
-			11: {ID: 200, Status: "success", CreatedAt: now.Add(1 * time.Second)},
+			11: {ID: 200, Status: "success", CreatedAt: now.Add(5 * time.Second)},
 		},
 	}
 
@@ -136,7 +136,7 @@ func TestRun_PipelineFailure(t *testing.T) {
 			{IID: 20, Title: "Pipeline fails"},
 		},
 		pipelineResults: map[int64]*internalgitlab.Pipeline{
-			20: {ID: 300, Status: "failed", CreatedAt: now.Add(1 * time.Second)},
+			20: {ID: 300, Status: "failed", CreatedAt: now.Add(5 * time.Second)},
 		},
 	}
 
