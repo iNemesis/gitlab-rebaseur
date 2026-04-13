@@ -48,33 +48,35 @@ func shouldProcess(mr internalgitlab.MergeRequest) bool {
 
 // waitForPipeline polls until the latest MR pipeline reaches a terminal state.
 // notBefore skips pipelines that predate the rebase (compares CreatedAt).
+// The first check is immediate; subsequent checks wait pipelinePollInterval.
 func (p *Processor) waitForPipeline(ctx context.Context, project string, mrIID int64, notBefore time.Time) error {
 	deadline := time.Now().Add(20 * time.Minute)
 	for time.Now().Before(deadline) {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(p.pipelinePollInterval):
-		}
-
+		// Check first, then sleep — avoids waiting a full interval when the
+		// pipeline is already in a terminal state at call time.
 		pipeline, err := p.client.GetLatestMRPipeline(ctx, project, mrIID)
 		if err != nil {
 			return fmt.Errorf("getting pipeline: %w", err)
 		}
 		if pipeline == nil {
-			continue
-		}
-		if pipeline.CreatedAt.Before(notBefore) {
-			continue
+			p.logger.Info("no pipeline found yet, waiting...", "mr_iid", mrIID)
+		} else if pipeline.CreatedAt.Before(notBefore) {
+			p.logger.Info("pipeline predates rebase, waiting for new pipeline...", "mr_iid", mrIID, "pipeline_id", pipeline.ID)
+		} else {
+			switch pipeline.Status {
+			case "success":
+				return nil
+			case "failed", "canceled":
+				return fmt.Errorf("pipeline %d %s", pipeline.ID, pipeline.Status)
+			default:
+				p.logger.Info("pipeline in progress, waiting...", "mr_iid", mrIID, "pipeline_id", pipeline.ID, "status", pipeline.Status)
+			}
 		}
 
-		switch pipeline.Status {
-		case "success":
-			return nil
-		case "failed", "canceled":
-			return fmt.Errorf("pipeline %d %s", pipeline.ID, pipeline.Status)
-		default:
-			p.logger.Info(fmt.Sprintf("[MR !%d] pipeline %d status: %s, waiting...", mrIID, pipeline.ID, pipeline.Status))
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(p.pipelinePollInterval):
 		}
 	}
 	return fmt.Errorf("pipeline wait timed out after 20 minutes")
@@ -84,36 +86,36 @@ func (p *Processor) waitForPipeline(ctx context.Context, project string, mrIID i
 func (p *Processor) processMR(ctx context.Context, project string, mr internalgitlab.MergeRequest) MRResult {
 	result := MRResult{IID: mr.IID, Title: mr.Title}
 
-	p.logger.Info(fmt.Sprintf("[MR !%d] rebasing...", mr.IID))
+	p.logger.Info("rebasing...", "mr_iid", mr.IID)
 	rebaseStart := time.Now()
 	if err := p.client.RebaseMR(ctx, project, mr.IID); err != nil {
-		result.Error = fmt.Sprintf("rebase: %s", err)
-		p.logger.Error(fmt.Sprintf("[MR !%d] rebase failed: %s", mr.IID, err))
+		result.Error = fmt.Sprintf("rebase: %v", err)
+		p.logger.Error("rebase failed", "mr_iid", mr.IID, "error", err)
 		return result
 	}
-	p.logger.Info(fmt.Sprintf("[MR !%d] rebase OK, waiting for pipeline...", mr.IID))
+	p.logger.Info("rebase OK, waiting for pipeline...", "mr_iid", mr.IID)
 
 	if err := p.waitForPipeline(ctx, project, mr.IID, rebaseStart); err != nil {
-		result.Error = fmt.Sprintf("pipeline: %s", err)
-		p.logger.Error(fmt.Sprintf("[MR !%d] pipeline error: %s", mr.IID, err))
+		result.Error = fmt.Sprintf("pipeline: %v", err)
+		p.logger.Error("pipeline error", "mr_iid", mr.IID, "error", err)
 		return result
 	}
-	p.logger.Info(fmt.Sprintf("[MR !%d] pipeline passed, merging...", mr.IID))
+	p.logger.Info("pipeline passed, merging...", "mr_iid", mr.IID)
 
 	if err := p.client.MergeMR(ctx, project, mr.IID); err != nil {
-		result.Error = fmt.Sprintf("merge: %s", err)
-		p.logger.Error(fmt.Sprintf("[MR !%d] merge failed: %s", mr.IID, err))
+		result.Error = fmt.Sprintf("merge: %v", err)
+		p.logger.Error("merge failed", "mr_iid", mr.IID, "error", err)
 		return result
 	}
 
-	p.logger.Info(fmt.Sprintf("[MR !%d] merged successfully", mr.IID))
+	p.logger.Info("merged successfully", "mr_iid", mr.IID)
 	result.Success = true
 	return result
 }
 
 // Run fetches open MRs for the given project/author, filters, and processes each one.
 func (p *Processor) Run(ctx context.Context, project, author string) error {
-	p.logger.Info(fmt.Sprintf("Fetching open MRs for project %s authored by %s...", project, author))
+	p.logger.Info("fetching open MRs...", "project", project, "author", author)
 
 	mrs, err := p.client.ListOpenMRsByAuthor(ctx, project, author)
 	if err != nil {
@@ -127,10 +129,10 @@ func (p *Processor) Run(ctx context.Context, project, author string) error {
 		}
 	}
 
-	p.logger.Info(fmt.Sprintf("Found %d MR(s) to process (after filtering)", len(toProcess)))
+	p.logger.Info("MRs to process after filtering", "count", len(toProcess))
 
 	if len(toProcess) == 0 {
-		fmt.Println("\nNo MRs to process.")
+		p.logger.Info("no MRs to process")
 		return nil
 	}
 
@@ -140,14 +142,12 @@ func (p *Processor) Run(ctx context.Context, project, author string) error {
 		results = append(results, res)
 	}
 
-	printSummary(results)
+	printSummary(p.logger, results)
 	return nil
 }
 
-// printSummary prints a human-readable summary of all MR processing results.
-func printSummary(results []MRResult) {
-	fmt.Println("\n=== Summary ===")
-
+// printSummary logs a human-readable summary of all MR processing results.
+func printSummary(logger *slog.Logger, results []MRResult) {
 	var merged, failed []MRResult
 	for _, r := range results {
 		if r.Success {
@@ -162,17 +162,16 @@ func printSummary(results []MRResult) {
 		for i, r := range merged {
 			iids[i] = fmt.Sprintf("!%d", r.IID)
 		}
-		fmt.Printf("Merged (%d): %s\n", len(merged), strings.Join(iids, ", "))
+		logger.Info("summary: merged", "count", len(merged), "iids", strings.Join(iids, ", "))
 	} else {
-		fmt.Println("Merged (0): none")
+		logger.Info("summary: merged", "count", 0)
 	}
 
 	if len(failed) > 0 {
-		fmt.Printf("Failed (%d):\n", len(failed))
 		for _, r := range failed {
-			fmt.Printf("  !%d: %s\n", r.IID, r.Error)
+			logger.Error("summary: failed", "mr_iid", r.IID, "reason", r.Error)
 		}
 	} else {
-		fmt.Println("Failed (0): none")
+		logger.Info("summary: failed", "count", 0)
 	}
 }
