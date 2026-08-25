@@ -14,6 +14,7 @@ type MergeRequest struct {
 	Title          string
 	HeadPipelineID int64  // 0 if no pipeline
 	PipelineStatus string // "" if no pipeline
+	Description    string
 }
 
 // Pipeline is our internal representation of a GitLab pipeline.
@@ -87,6 +88,7 @@ func (c *gitlabClient) ListOpenMRsByAuthor(ctx context.Context, project, authorU
 		m := MergeRequest{
 			IID:   mr.IID,
 			Title: mr.Title,
+			Description: mr.Description,
 		}
 		if mr.HeadPipeline != nil {
 			m.HeadPipelineID = mr.HeadPipeline.ID

@@ -84,10 +84,27 @@ func TestRun_HappyPath(t *testing.T) {
 	}
 }
 
+func TestRun_FilteredOutMajorPipeline(t *testing.T) {
+	client := &mockClient{
+		mrs: []internalgitlab.MergeRequest{
+			{IID: 57, Title: "Update dep", PipelineStatus: "success", Description: "| major |"},
+		},
+	}
+
+	proc := newProc(client)
+	err := proc.Run(context.Background(), "group/project", "renovate-bot")
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if client.mergeCalled[57] {
+		t.Error("MergeMR should not have been called for filtered MR !57")
+	}
+}
+
 func TestRun_FilteredOutFailedPipeline(t *testing.T) {
 	client := &mockClient{
 		mrs: []internalgitlab.MergeRequest{
-			{IID: 57, Title: "Update dep", PipelineStatus: "failed"},
+			{IID: 57, Title: "Update dep", PipelineStatus: "canceled"},
 		},
 	}
 

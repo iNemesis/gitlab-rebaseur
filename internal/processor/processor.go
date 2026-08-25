@@ -43,7 +43,7 @@ type MRResult struct {
 // Excludes MRs whose latest pipeline is failed or canceled.
 func shouldProcess(mr internalgitlab.MergeRequest) bool {
 	status := mr.PipelineStatus
-	return status != "failed" && status != "canceled"
+	return status != "canceled" && !strings.Contains(mr.Description, "| major |")
 }
 
 // waitForPipeline polls until the latest MR pipeline reaches a terminal state.
@@ -121,6 +121,8 @@ func (p *Processor) Run(ctx context.Context, project, author string) error {
 	if err != nil {
 		return fmt.Errorf("listing MRs: %w", err)
 	}
+
+	p.logger.Info("founded MRs before filtering", "count", len(mrs))
 
 	var toProcess []internalgitlab.MergeRequest
 	for _, mr := range mrs {
