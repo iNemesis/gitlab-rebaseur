@@ -50,7 +50,7 @@ func shouldProcess(mr internalgitlab.MergeRequest) bool {
 // notBefore skips pipelines that predate the rebase (compares CreatedAt).
 // The first check is immediate; subsequent checks wait pipelinePollInterval.
 func (p *Processor) waitForPipeline(ctx context.Context, project string, mrIID int64, notBefore time.Time) error {
-	deadline := time.Now().Add(20 * time.Minute)
+	deadline := time.Now().Add(60 * time.Minute)
 	for time.Now().Before(deadline) {
 		// Check first, then sleep — avoids waiting a full interval when the
 		// pipeline is already in a terminal state at call time.
@@ -79,7 +79,7 @@ func (p *Processor) waitForPipeline(ctx context.Context, project string, mrIID i
 		case <-time.After(p.pipelinePollInterval):
 		}
 	}
-	return fmt.Errorf("pipeline wait timed out after 20 minutes")
+	return fmt.Errorf("pipeline wait timed out after 60 minutes")
 }
 
 // processMR runs the rebase → wait-for-pipeline → merge sequence for a single MR.
