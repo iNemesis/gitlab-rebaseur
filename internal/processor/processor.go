@@ -82,20 +82,35 @@ func (p *Processor) waitForPipeline(ctx context.Context, project string, mrIID i
 	return fmt.Errorf("pipeline wait timed out after 60 minutes")
 }
 
-// processMR runs the rebase → wait-for-pipeline → merge sequence for a single MR.
+// processMR runs the rebase → wait-for-pipeline → merge sequence for a single MR,
+// or retry-pipeline → wait-for-pipeline → merge if no rebase is needed.
 func (p *Processor) processMR(ctx context.Context, project string, mr internalgitlab.MergeRequest) MRResult {
 	result := MRResult{IID: mr.IID, Title: mr.Title}
 
-	p.logger.Info("rebasing...", "mr_iid", mr.IID)
-	rebaseStart := time.Now()
-	if err := p.client.RebaseMR(ctx, project, mr.IID); err != nil {
-		result.Error = fmt.Sprintf("rebase: %v", err)
-		p.logger.Error("rebase failed", "mr_iid", mr.IID, "error", err)
-		return result
-	}
-	p.logger.Info("rebase OK, waiting for pipeline...", "mr_iid", mr.IID)
+	var notBefore time.Time
 
-	if err := p.waitForPipeline(ctx, project, mr.IID, rebaseStart); err != nil {
+	if mr.NeedsRebase {
+		p.logger.Info("rebasing...", "mr_iid", mr.IID)
+		notBefore = time.Now()
+		if err := p.client.RebaseMR(ctx, project, mr.IID); err != nil {
+			result.Error = fmt.Sprintf("rebase: %v", err)
+			p.logger.Error("rebase failed", "mr_iid", mr.IID, "error", err)
+			return result
+		}
+		p.logger.Info("rebase OK, waiting for pipeline...", "mr_iid", mr.IID)
+	} else {
+		p.logger.Info("branch up-to-date, retrying failed pipeline jobs...", "mr_iid", mr.IID, "pipeline_id", mr.HeadPipelineID)
+		if err := p.client.RetryPipeline(ctx, project, mr.HeadPipelineID); err != nil {
+			result.Error = fmt.Sprintf("retry pipeline: %v", err)
+			p.logger.Error("pipeline retry failed", "mr_iid", mr.IID, "error", err)
+			return result
+		}
+		// notBefore stays zero: the retried pipeline keeps its original CreatedAt,
+		// so we must not filter by date.
+		p.logger.Info("pipeline retried, waiting for pipeline...", "mr_iid", mr.IID)
+	}
+
+	if err := p.waitForPipeline(ctx, project, mr.IID, notBefore); err != nil {
 		result.Error = fmt.Sprintf("pipeline: %v", err)
 		p.logger.Error("pipeline error", "mr_iid", mr.IID, "error", err)
 		return result

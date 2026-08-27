@@ -15,6 +15,7 @@ type MergeRequest struct {
 	HeadPipelineID int64  // 0 if no pipeline
 	PipelineStatus string // "" if no pipeline
 	Description    string
+	NeedsRebase    bool // true if branch has diverged from target
 }
 
 // Pipeline is our internal representation of a GitLab pipeline.
@@ -30,6 +31,7 @@ type Client interface {
 	RebaseMR(ctx context.Context, project string, mrIID int64) error
 	GetLatestMRPipeline(ctx context.Context, project string, mrIID int64) (*Pipeline, error)
 	MergeMR(ctx context.Context, project string, mrIID int64) error
+	RetryPipeline(ctx context.Context, project string, pipelineID int64) error
 }
 
 type gitlabClient struct {
@@ -81,14 +83,17 @@ func (c *gitlabClient) ListOpenMRsByAuthor(ctx context.Context, project, authorU
 	// Fetch each MR individually to get HeadPipeline (not available in list response).
 	var result []MergeRequest
 	for _, iid := range iids {
-		mr, _, err := c.gl.MergeRequests.GetMergeRequest(project, iid, nil, gogitlab.WithContext(ctx))
+		mr, _, err := c.gl.MergeRequests.GetMergeRequest(project, iid, &gogitlab.GetMergeRequestsOptions{
+			IncludeDivergedCommitsCount: gogitlab.Ptr(true),
+		}, gogitlab.WithContext(ctx))
 		if err != nil {
 			return nil, fmt.Errorf("fetching MR !%d: %w", iid, err)
 		}
 		m := MergeRequest{
-			IID:   mr.IID,
-			Title: mr.Title,
+			IID:         mr.IID,
+			Title:       mr.Title,
 			Description: mr.Description,
+			NeedsRebase: mr.DivergedCommitsCount > 0,
 		}
 		if mr.HeadPipeline != nil {
 			m.HeadPipelineID = mr.HeadPipeline.ID
@@ -179,6 +184,15 @@ func (c *gitlabClient) MergeMR(ctx context.Context, project string, mrIID int64)
 	)
 	if err != nil {
 		return fmt.Errorf("merging MR !%d: %w", mrIID, err)
+	}
+	return nil
+}
+
+// RetryPipeline retries all failed jobs in the given pipeline.
+func (c *gitlabClient) RetryPipeline(ctx context.Context, project string, pipelineID int64) error {
+	_, _, err := c.gl.Pipelines.RetryPipelineBuild(project, pipelineID, gogitlab.WithContext(ctx))
+	if err != nil {
+		return fmt.Errorf("retrying pipeline %d: %w", pipelineID, err)
 	}
 	return nil
 }

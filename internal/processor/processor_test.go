@@ -13,11 +13,13 @@ import (
 )
 
 type mockClient struct {
-	mrs             []internalgitlab.MergeRequest
-	rebaseErr       map[int64]error
-	pipelineResults map[int64]*internalgitlab.Pipeline
-	mergeErr        map[int64]error
-	mergeCalled     map[int64]bool
+	mrs              []internalgitlab.MergeRequest
+	rebaseErr        map[int64]error
+	pipelineResults  map[int64]*internalgitlab.Pipeline
+	mergeErr         map[int64]error
+	mergeCalled      map[int64]bool
+	retryCalled      map[int64]bool
+	retryPipelineErr map[int64]error
 }
 
 func (m *mockClient) ListOpenMRsByAuthor(_ context.Context, _, _ string) ([]internalgitlab.MergeRequest, error) {
@@ -53,6 +55,19 @@ func (m *mockClient) MergeMR(_ context.Context, _ string, mrIID int64) error {
 	return nil
 }
 
+func (m *mockClient) RetryPipeline(_ context.Context, _ string, pipelineID int64) error {
+	if m.retryCalled == nil {
+		m.retryCalled = make(map[int64]bool)
+	}
+	m.retryCalled[pipelineID] = true
+	if m.retryPipelineErr != nil {
+		if err, ok := m.retryPipelineErr[pipelineID]; ok {
+			return err
+		}
+	}
+	return nil
+}
+
 func newTestLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
 }
@@ -67,7 +82,7 @@ func TestRun_HappyPath(t *testing.T) {
 	now := time.Now()
 	client := &mockClient{
 		mrs: []internalgitlab.MergeRequest{
-			{IID: 42, Title: "Update dep", PipelineStatus: "success"},
+			{IID: 42, Title: "Update dep", PipelineStatus: "success", NeedsRebase: true},
 		},
 		pipelineResults: map[int64]*internalgitlab.Pipeline{
 			42: {ID: 100, Status: "success", CreatedAt: now.Add(5 * time.Second)},
@@ -81,6 +96,29 @@ func TestRun_HappyPath(t *testing.T) {
 	}
 	if !client.mergeCalled[42] {
 		t.Error("expected MergeMR to be called for !42")
+	}
+}
+
+func TestRun_NoRebaseNeeded_RetryPipeline(t *testing.T) {
+	client := &mockClient{
+		mrs: []internalgitlab.MergeRequest{
+			{IID: 43, Title: "Update dep", PipelineStatus: "failed", HeadPipelineID: 200, NeedsRebase: false},
+		},
+		pipelineResults: map[int64]*internalgitlab.Pipeline{
+			43: {ID: 200, Status: "success", CreatedAt: time.Time{}},
+		},
+	}
+
+	proc := newProc(client)
+	err := proc.Run(context.Background(), "group/project", "renovate-bot")
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if client.retryCalled == nil || !client.retryCalled[200] {
+		t.Error("expected RetryPipeline to be called for pipeline 200")
+	}
+	if !client.mergeCalled[43] {
+		t.Error("expected MergeMR to be called for !43")
 	}
 }
 
